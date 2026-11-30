@@ -49,6 +49,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var historyRepository: HistoryRepository
     @Inject lateinit var playbackPreferences: PlaybackPreferences
     @Inject lateinit var seriesContinuation: SeriesContinuation
+    @Inject lateinit var debugLog: com.dividetask.audiobookreader.debug.AppDebugLog
 
     private var mediaSession: MediaSession? = null
     /** The real player. The session gets [chapterPlayer], which reports chapter-relative progress. */
@@ -224,6 +225,32 @@ class PlaybackService : MediaSessionService() {
                 .setAvailableSessionCommands(sessionCommands)
                 .setCustomLayout(skipButtons())
                 .build()
+        }
+
+        /**
+         * Play pressed on Bluetooth headphones, a car or the system media controls while nothing
+         * is loaded (e.g. after the app was closed): load the last book at its saved position.
+         */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                val book = bookRepository.getAllBooksOnce().filter { it.lastPlayed > 0 }.maxByOrNull { it.lastPlayed }
+                if (book == null) {
+                    debugLog.log("PLAY", "Play from ${controller.packageName}: no book to resume")
+                    future.setException(UnsupportedOperationException("No book to resume"))
+                    return@launch
+                }
+                debugLog.section("Playback: ${book.title}")
+                debugLog.log("PLAY", "Resumed from ${controller.packageName} at ${book.currentPositionMs / 1000}s")
+                future.set(MediaSession.MediaItemsWithStartPosition(
+                    listOf(bookMediaItem(book.id, book.fileUri, book.title, book.author, book.coverUri)),
+                    0, book.currentPositionMs
+                ))
+            }
+            return future
         }
 
         override fun onCustomCommand(

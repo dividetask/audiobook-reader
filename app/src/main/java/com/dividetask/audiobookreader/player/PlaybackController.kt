@@ -34,6 +34,29 @@ data class PlaybackState(
     val author: String = ""
 )
 
+/** The player item for a book; its mediaId is the book id. */
+fun bookMediaItem(bookId: Long, fileUri: String, title: String, author: String, coverUri: String?): MediaItem {
+    val metadata = MediaMetadata.Builder()
+        .setTitle(title)
+        .setArtist(author)
+        .apply { if (coverUri != null) setArtworkUri(Uri.parse(coverUri)) }
+        .build()
+    val mimeType = when {
+        fileUri.endsWith(".m4b") || fileUri.endsWith(".m4a") -> "audio/mp4"
+        fileUri.endsWith(".mp3") -> "audio/mpeg"
+        fileUri.endsWith(".ogg") -> "audio/ogg"
+        fileUri.endsWith(".flac") -> "audio/flac"
+        fileUri.endsWith(".aax") -> "audio/mp4"
+        else -> null
+    }
+    return MediaItem.Builder()
+        .setMediaId(bookId.toString())
+        .setUri(fileUri)
+        .setMediaMetadata(metadata)
+        .apply { if (mimeType != null) setMimeType(mimeType) }
+        .build()
+}
+
 @Singleton
 class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -180,32 +203,8 @@ class PlaybackController @Inject constructor(
         restored = null
         _playbackState.value = _playbackState.value.copy(bookId = bookId)
 
-        val metadata = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(author)
-            .apply {
-                if (coverUri != null) {
-                    setArtworkUri(Uri.parse(coverUri))
-                }
-            }
-            .build()
-
-        val mimeType = when {
-            fileUri.endsWith(".m4b") || fileUri.endsWith(".m4a") -> "audio/mp4"
-            fileUri.endsWith(".mp3") -> "audio/mpeg"
-            fileUri.endsWith(".ogg") -> "audio/ogg"
-            fileUri.endsWith(".flac") -> "audio/flac"
-            fileUri.endsWith(".aax") -> "audio/mp4"
-            else -> null
-        }
-        debugLog.log("PLAY", "MIME type: $mimeType")
-
-        val mediaItem = MediaItem.Builder()
-            .setMediaId(bookId.toString())
-            .setUri(fileUri)
-            .setMediaMetadata(metadata)
-            .apply { if (mimeType != null) setMimeType(mimeType) }
-            .build()
+        val mediaItem = bookMediaItem(bookId, fileUri, title, author, coverUri)
+        debugLog.log("PLAY", "MIME type: ${mediaItem.localConfiguration?.mimeType}")
 
         // Pause first so the service closes the previous book's listen session at the right position.
         if (controller.isPlaying) controller.pause()
