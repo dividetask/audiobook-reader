@@ -27,6 +27,12 @@ interface HistoryDao {
     @Query("UPDATE position_jumps SET toPositionMs = :toPositionMs, reason = :reason, timestamp = :timestamp WHERE id = :id")
     suspend fun updateJump(id: Long, toPositionMs: Long, reason: String, timestamp: Long)
 
+    @Query("DELETE FROM listen_sessions WHERE bookId = :bookId")
+    suspend fun deleteSessions(bookId: Long)
+
+    @Query("DELETE FROM position_jumps WHERE bookId = :bookId")
+    suspend fun deleteJumps(bookId: Long)
+
     @Query("SELECT * FROM position_jumps WHERE bookId = :bookId ORDER BY timestamp DESC LIMIT 200")
     fun getJumps(bookId: Long): Flow<List<PositionJumpEntity>>
 }

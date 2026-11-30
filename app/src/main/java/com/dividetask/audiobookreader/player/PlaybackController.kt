@@ -241,6 +241,10 @@ class PlaybackController @Inject constructor(
         }
     }
 
+    fun pause() {
+        mediaController?.takeIf { it.isPlaying }?.pause()
+    }
+
     /** Starts playing if paused. */
     fun resume() {
         val controller = mediaController ?: return

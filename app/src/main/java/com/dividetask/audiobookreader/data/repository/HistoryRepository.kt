@@ -19,6 +19,12 @@ class HistoryRepository @Inject constructor(
 
     suspend fun insertSession(session: ListenSessionEntity): Long = historyDao.insertSession(session)
 
+    /** Forgets a book's listening history (a finished book starts fresh). */
+    suspend fun clear(bookId: Long) {
+        historyDao.deleteSessions(bookId)
+        historyDao.deleteJumps(bookId)
+    }
+
     suspend fun updateSessionEnd(id: Long, endedAt: Long, endPositionMs: Long) =
         historyDao.updateSessionEnd(id, endedAt, endPositionMs)
 

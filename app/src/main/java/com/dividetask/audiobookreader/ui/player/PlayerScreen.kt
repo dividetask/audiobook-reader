@@ -91,6 +91,7 @@ fun PlayerScreen(
     val chapterIndex by viewModel.currentChapterIndex.collectAsState()
     val skipBackSeconds by viewModel.skipBackSeconds.collectAsState()
     val skipForwardSeconds by viewModel.skipForwardSeconds.collectAsState()
+    val seriesStatus by viewModel.seriesStatus.collectAsState()
     var isSeeking by remember { mutableStateOf(false) }
     var seekPosition by remember { mutableFloatStateOf(0f) }
     var showChapters by remember { mutableStateOf(false) }
@@ -192,6 +193,12 @@ fun PlayerScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            // The series moving on to the next book, e.g. while it downloads
+            seriesStatus?.let {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         // Chapter, seek bar, transport controls and speed
         val playerControls: @Composable ColumnScope.() -> Unit = {

@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -34,8 +36,16 @@ class PlayerViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val chapterLoader: ChapterLoader,
     playbackPreferences: PlaybackPreferences,
-    val playbackController: PlaybackController
+    val playbackController: PlaybackController,
+    private val seriesContinuation: com.dividetask.audiobookreader.player.SeriesContinuation
 ) : ViewModel() {
+
+    /** The series hand-off, e.g. "Next: Book 2 — downloading from the server". */
+    val seriesStatus: StateFlow<String?> = seriesContinuation.status
+
+    /** Set once this screen's book is playing: from then on the screen follows the player to the next book. */
+    private var followPlaying = false
+
 
     private val _book = MutableStateFlow<BookEntity?>(null)
     val book: StateFlow<BookEntity?> = _book.asStateFlow()
@@ -66,6 +76,21 @@ class PlayerViewModel @Inject constructor(
 
     private var positionUpdateJob: kotlinx.coroutines.Job? = null
 
+    // After every property above is set: the collector reads them at once
+    init {
+        // The series moved on to another book: show that one
+        viewModelScope.launch {
+            playbackController.playbackState.map { it.bookId }.distinctUntilChanged().collect { id ->
+                if (id >= 0 && id == bookId.value) {
+                    followPlaying = true
+                } else if (followPlaying && id >= 0) {
+                    bookId.value = id
+                    bookRepository.getBookById(id)?.let { _book.value = it }
+                }
+            }
+        }
+    }
+
     fun loadBook(bookId: Long) {
         this.bookId.value = bookId
         viewModelScope.launch {
@@ -87,7 +112,7 @@ class PlayerViewModel @Inject constructor(
 
             viewModelScope.launch {
                 playbackController.isConnected.collect { connected ->
-                    if (connected && playbackState.value.bookId != bookId) {
+                    if (connected && playbackState.value.bookId != this@PlayerViewModel.bookId.value) {
                         playbackController.play(
                             bookId = bookEntity.id,
                             fileUri = bookEntity.fileUri,
@@ -135,6 +160,11 @@ class PlayerViewModel @Inject constructor(
         val index = currentChapterIndex.value
         if (index < 0) return
         val position = playbackState.value.currentPositionMs
+        // At the very start of the book: the previous book in the series, as if they were one
+        if (index == 0 && position - chapters[0].startPositionMs <= 3_000) {
+            seriesContinuation.skipToPreviousBook(playbackState.value.bookId)
+            return
+        }
         val target = if (position - chapters[index].startPositionMs > 3_000 || index == 0) {
             chapters[index].startPositionMs
         } else {
@@ -146,7 +176,12 @@ class PlayerViewModel @Inject constructor(
     fun nextChapter() {
         val chapters = chapters.value
         val index = currentChapterIndex.value
-        if (index < 0 || index >= chapters.lastIndex) return
+        if (index < 0) return
+        // On the last chapter: finish the book and go on to the next in the series
+        if (index >= chapters.lastIndex) {
+            seriesContinuation.skipToNextBook(playbackState.value.bookId)
+            return
+        }
         playbackController.seekTo(chapters[index + 1].startPositionMs, "Next chapter")
     }
 

@@ -48,6 +48,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var bookRepository: BookRepository
     @Inject lateinit var historyRepository: HistoryRepository
     @Inject lateinit var playbackPreferences: PlaybackPreferences
+    @Inject lateinit var seriesContinuation: SeriesContinuation
 
     private var mediaSession: MediaSession? = null
     /** The real player. The session gets [chapterPlayer], which reports chapter-relative progress. */
@@ -110,6 +111,14 @@ class PlaybackService : MediaSessionService() {
                     if (player.isPlaying) startSession()
                 }
                 chapterPlayer?.checkChapter()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                // The end of the book: the series continues with the next one
+                if (state == Player.STATE_ENDED) {
+                    val bookId = currentBookId
+                    if (bookId >= 0) seriesContinuation.bookFinished(bookId)
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
