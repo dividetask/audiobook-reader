@@ -63,6 +63,7 @@ class AudibleDownloadManager @Inject constructor(
     private val debugLog: AppDebugLog,
     private val tokenStore: AudibleTokenStore,
     private val converter: AaxConverter,
+    private val brandTrimmer: AudibleBrandTrimmer,
     private val activationBytesProvider: ActivationBytesProvider,
     private val pendingStore: PendingDownloadStore,
     private val requestLog: com.dividetask.audiobookreader.debug.AudibleRequestLog,
@@ -418,6 +419,7 @@ class AudibleDownloadManager @Inject constructor(
                         dl("Conversion successful — ${m4bFile.length() / 1_048_576}MB")
                         outputFile.delete()
                         dl("Deleted AAX file")
+                        brandTrimmer.trim(asin, m4bFile)
 
                         val authorName = book.authors?.firstOrNull()?.name ?: "Unknown Author"
                         val durationMs = (book.runtimeLengthMin ?: 0) * 60_000L

@@ -63,7 +63,8 @@ class AaxImporter @Inject constructor(
     private val seriesRepository: com.dividetask.audiobookreader.data.series.SeriesRepository,
     private val apiClient: com.dividetask.audiobookreader.audible.api.AudibleApiClient,
     private val libroApi: com.dividetask.audiobookreader.libro.LibroApi,
-    private val websiteNotifier: com.dividetask.audiobookreader.remote.WebsiteBackupNotifier
+    private val websiteNotifier: com.dividetask.audiobookreader.remote.WebsiteBackupNotifier,
+    private val brandTrimmer: AudibleBrandTrimmer
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -711,6 +712,7 @@ class AaxImporter @Inject constructor(
                 step("Converting")
                 converter.convert(named[0], activationBytes) { progress("Converting", it) }
                     ?.also { named[0].delete() }
+                    ?.also { out -> match?.asin?.let { asin -> step("Removing Audible's intro and outro"); brandTrimmer.trim(asin, out) } }
                     ?: return fail("Conversion failed — see the debug log")
             } else {
                 // The whole book's chapter data gives the chapter names and what to cut where the parts meet
@@ -799,19 +801,22 @@ class AaxImporter @Inject constructor(
             debugLog.log("IMPORT", "Those don't add up — joining the parts whole, with their own chapters")
             return null
         }
+        // Every part's intro goes, the first one's too, and the closing outro of the last part
+        val outro = info.brandOutroDurationMs.takeIf { it in 0..MAX_CUT_MS } ?: 0L
         val keep = lengths.mapIndexed { i, length ->
-            val start = if (i > 0) intro else 0L
-            val end = if (i < parts.lastIndex) length - notice else length
+            val start = intro
+            val end = if (i < parts.lastIndex) length - notice else length - outro
             start..end
         }
+        val bookEnd = bookLength - intro - outro
         val chapters = apiClient.flattenChapters(info.chapters)
-            .filter { it.startOffsetMs < bookLength }
+            .filter { it.startOffsetMs - intro < bookEnd }
             .mapIndexed { i, c ->
                 ChapterEntity(
                     bookId = 0,
                     title = c.title.ifBlank { "Chapter ${i + 1}" },
-                    startPositionMs = c.startOffsetMs,
-                    endPositionMs = minOf(c.startOffsetMs + c.lengthMs, bookLength),
+                    startPositionMs = (c.startOffsetMs - intro).coerceAtLeast(0),
+                    endPositionMs = minOf(c.startOffsetMs + c.lengthMs - intro, bookEnd),
                     index = i
                 )
             }

@@ -87,6 +87,7 @@ class BackupEngine @Inject constructor(
     private val websiteBackup: WebsiteBackupNotifier,
     private val libroBookDao: com.dividetask.audiobookreader.data.db.dao.LibroBookDao,
     private val importer: dagger.Lazy<com.dividetask.audiobookreader.audible.download.AaxImporter>,
+    private val brandTrimmer: dagger.Lazy<com.dividetask.audiobookreader.audible.download.AudibleBrandTrimmer>,
     private val debugLog: AppDebugLog
 ) {
     private val mutex = Mutex()
@@ -577,6 +578,7 @@ class BackupEngine @Inject constructor(
             }
             if (out == null || !out.exists() || out.length() < 1000) throw IOException("Conversion failed")
             aax.delete()
+            brandTrimmer.get().trim(book.asin, out)
             out
         }
 

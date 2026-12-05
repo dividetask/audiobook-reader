@@ -64,6 +64,66 @@ class AaxConverter @Inject constructor(
         null
     }
 
+    /**
+     * Cuts [introMs] from the start and [outroMs] from the end of [file] in place (stream copy),
+     * moving its chapters back by the intro. False if it couldn't; the file is then unchanged.
+     */
+    fun trimEnds(file: File, introMs: Long, outroMs: Long): Boolean {
+        val total = durationMs(file) ?: return false
+        val keep = total - introMs - outroMs
+        if (introMs < 0 || outroMs < 0 || keep <= 0) return false
+        debugLog.section("Trim: ${file.name}")
+        val chapters = try {
+            ffprobeJson("-show_chapters", file.absolutePath)?.optJSONArray("chapters")
+        } catch (e: Exception) {
+            null
+        }
+        val meta = File(file.parentFile, "${file.nameWithoutExtension}_chapters.txt")
+        val out = File(file.parentFile, "${file.nameWithoutExtension}_trimmed.${file.extension}")
+        try {
+            val text = StringBuilder(";FFMETADATA1\n")
+            var count = 0
+            if (chapters != null) {
+                for (i in 0 until chapters.length()) {
+                    val c = chapters.getJSONObject(i)
+                    val start = ((c.optString("start_time").toDoubleOrNull() ?: continue) * 1000).toLong() - introMs
+                    val end = ((c.optString("end_time").toDoubleOrNull() ?: continue) * 1000).toLong() - introMs
+                    val s = start.coerceAtLeast(0)
+                    val e = end.coerceAtMost(keep)
+                    if (e <= s) continue
+                    val title = c.optJSONObject("tags")?.optString("title").orEmpty()
+                        .replace(Regex("([=;#\\\\\n])"), "\\\\$1")
+                    text.append("[CHAPTER]\nTIMEBASE=1/1000\nSTART=$s\nEND=$e\ntitle=$title\n")
+                    count++
+                }
+            }
+            meta.writeText(text.toString())
+            // Input seeking: the cut is exact to an audio frame (about 23 ms) with stream copy
+            val cmd = "-y -ss ${introMs / 1000.0} -i \"${file.absolutePath}\" -i \"${meta.absolutePath}\" " +
+                "-t ${keep / 1000.0} -map 0:a -map_metadata 0 -map_chapters ${if (count > 0) 1 else -1} -c copy " +
+                "-f mp4 \"${out.absolutePath}\""
+            val session = run(cmd, keep, null)
+            if (!ReturnCode.isSuccess(session.returnCode) || out.length() < 1000) {
+                debugLog.log("CONV", "Trim failed: ${session.allLogsAsString?.lines()?.takeLast(3)?.joinToString(" | ")}")
+                out.delete()
+                return false
+            }
+            if (!file.delete() || !out.renameTo(file)) {
+                debugLog.log("CONV", "Trim: couldn't replace the file")
+                out.delete()
+                return false
+            }
+            debugLog.log("CONV", "Removed ${introMs}ms from the start and ${outroMs}ms from the end; $count chapters moved")
+            return true
+        } catch (e: Exception) {
+            debugLog.log("CONV", "Trim failed: ${e.message}")
+            out.delete()
+            return false
+        } finally {
+            meta.delete()
+        }
+    }
+
     fun convert(aaxFile: File, activationBytes: String, onProgress: ((Float) -> Unit)? = null): File? {
         debugLog.section("Convert: ${aaxFile.name}")
         debugLog.log("CONV", "Input: ${aaxFile.absolutePath} (${aaxFile.length() / 1_048_576}MB)")
