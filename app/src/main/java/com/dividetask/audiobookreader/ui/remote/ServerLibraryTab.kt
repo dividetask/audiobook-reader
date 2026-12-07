@@ -73,9 +73,8 @@ class ServerLibraryViewModel @Inject constructor(
 ) : ViewModel() {
     /** "Uploads continue …" while the server's daily upload limit is reached; null otherwise. */
     val pausedNote: String?
-        get() = if (serverSettings.uploadsPaused) "Server upload limit reached for today — uploads continue " +
-            java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.getDefault()).format(java.util.Date(serverSettings.uploadsPausedUntil))
-        else null
+        get() = if (serverSettings.uploadsPaused) "The server refuses uploads (${serverSettings.uploadsRefusedReason}) — " +
+            "uploads continue by themselves once it takes them again" else null
 
     /** Audible books the user asked to back up that haven't finished. */
     val requestedBooks: StateFlow<Set<String>> =

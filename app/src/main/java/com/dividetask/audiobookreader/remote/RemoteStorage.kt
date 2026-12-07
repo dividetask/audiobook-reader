@@ -30,6 +30,12 @@ interface StorageConnection {
     fun download(rel: String, local: File, total: Long, progress: (Long, Long) -> Boolean)
     /** Uploads started but never finished. SFTP has none: it writes the file in place. */
     fun unfinishedUploads(): List<UnfinishedUpload> = emptyList()
+    /**
+     * Uploads and deletes a tiny test file: null when the storage takes uploads, else its
+     * refusal in its own words (e.g. "storage cap exceeded").
+     */
+    fun checkUpload(): String? = null
+
     /** Cancels [upload] on the server, freeing the space its parts use. */
     fun abortUpload(upload: UnfinishedUpload) {}
 }

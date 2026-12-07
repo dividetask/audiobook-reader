@@ -100,7 +100,7 @@ class WebsiteDownloadViewModel @Inject constructor(
 
     private suspend fun pickNext() {
         if (serverSettings.uploadsPaused) {
-            finishChain("The server stopped accepting uploads for today — continuing tomorrow")
+            finishChain("The server refuses uploads (${serverSettings.uploadsRefusedReason}) — backups continue once it takes them again")
             return
         }
         if (notifier.isBlocked) {
@@ -157,7 +157,7 @@ class WebsiteDownloadViewModel @Inject constructor(
             // The phone-copies backup uploads it, deletes the phone copy and clears it from the list
             while (bookAsin in serverSettings.websiteBackupAsins) {
                 if (serverSettings.uploadsPaused) {
-                    finishChain("The server stopped accepting uploads for today — \"$bookTitle\" and the rest continue tomorrow")
+                    finishChain("The server refuses uploads (${serverSettings.uploadsRefusedReason}) — \"$bookTitle\" uploads once it takes them again")
                     return
                 }
                 kotlinx.coroutines.delay(5_000)

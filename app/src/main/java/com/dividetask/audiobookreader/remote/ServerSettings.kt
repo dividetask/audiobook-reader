@@ -156,12 +156,12 @@ class ServerSettings @Inject constructor(
         get() = str("website_backup_asins", "").split("\n").filter { it.isNotBlank() }.toSet()
         set(value) = putStr("website_backup_asins", value.joinToString("\n"))
 
-    /** The storage refused uploads for today: none are tried before this time (ms). */
-    var uploadsPausedUntil: Long
-        get() = try { prefs.getLong("uploads_paused_until", 0L) } catch (_: Exception) { 0L }
-        set(value) { try { prefs.edit().putLong("uploads_paused_until", value).apply() } catch (_: Exception) {} }
+    /** Why the storage refuses uploads (e.g. full); "" while it takes them. Uploads and new backups stop meanwhile. */
+    var uploadsRefusedReason: String
+        get() = str("uploads_refused", "")
+        set(value) = putStr("uploads_refused", value)
 
-    val uploadsPaused: Boolean get() = System.currentTimeMillis() < uploadsPausedUntil
+    val uploadsPaused: Boolean get() = uploadsRefusedReason.isNotEmpty()
 
     /** True when [rel] (relative to the folder) has an S3 upload this phone can continue. */
     fun hasUnfinishedUpload(rel: String): Boolean {

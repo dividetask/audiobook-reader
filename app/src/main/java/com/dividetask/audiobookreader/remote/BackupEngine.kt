@@ -277,7 +277,7 @@ class BackupEngine @Inject constructor(
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    if (e is ServerException && e.dailyLimit) return dailyLimitReached(e, copy.book.title, "Phone copies")
+                    if (e is ServerException && e.uploadsRefused) return uploadsRefusedReached(e, copy.book.title, "Phone copies")
                     // Wrong settings aren't the book's fault: don't count it towards skipping the book
                     if (e is ServerException && e.settingsProblem) {
                         return finish(BackupOutcome.Failed(e.message ?: "Server error", retry = false), prefix = "Phone copies")
@@ -375,7 +375,7 @@ class BackupEngine @Inject constructor(
                 debugLog.log("BACKUP", "Backed up: ${book.title}")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                if (e is ServerException && e.dailyLimit) return dailyLimitReached(e, book.title, "Audible")
+                if (e is ServerException && e.uploadsRefused) return uploadsRefusedReached(e, book.title, "Audible")
                 if (e is AudibleThrottledException) {
                     websiteBackup.promptThrottled(book.title)
                     return finish(BackupOutcome.Failed(e.message ?: "Throttled by Audible", retry = true), prefix = "Audible")
@@ -403,29 +403,35 @@ class BackupEngine @Inject constructor(
 
     private fun localKey(book: BookEntity) = "book:${book.id}"
 
-    private fun pausedText() = java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.getDefault())
-        .format(java.util.Date(settings.uploadsPausedUntil))
-
-    /** While uploads wait for tomorrow, nothing new is started. */
-    private fun pausedOutcome(prefix: String): BackupOutcome? =
-        if (settings.uploadsPaused) finish(BackupOutcome.Failed("server upload limit reached — continuing ${pausedText()}",
-            retry = false), prefix = prefix) else null
-
     /**
-     * The storage stopped taking uploads (Backblaze daily caps reset at midnight GMT): pause
-     * uploads until just after then. The interrupted upload is continued first next time.
+     * While the storage refuses uploads (e.g. it's full), nothing is uploaded or downloaded for
+     * backup. Each run first checks with a tiny test upload and carries on once it's accepted.
      */
-    private fun dailyLimitReached(e: ServerException, title: String, prefix: String): BackupOutcome {
-        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-            add(java.util.Calendar.DAY_OF_YEAR, 1)
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 5)
-            set(java.util.Calendar.SECOND, 0)
+    private fun pausedOutcome(prefix: String): BackupOutcome? {
+        if (!settings.uploadsPaused) return null
+        val refusal = try {
+            storage.use { it.checkUpload() }
+        } catch (e: Exception) {
+            return finish(BackupOutcome.Failed("can't reach the server (${e.message})", retry = true), prefix = prefix)
         }
-        settings.uploadsPausedUntil = utc.timeInMillis
-        debugLog.log("BACKUP", "Server stopped accepting uploads while uploading $title (${e.message}) — " +
-            "pausing uploads until ${pausedText()}")
-        return finish(BackupOutcome.Failed("server upload limit reached on \"$title\" — continuing ${pausedText()}",
+        if (refusal == null) {
+            settings.uploadsRefusedReason = ""
+            debugLog.log("BACKUP", "The server takes uploads again — continuing")
+            websiteBackup.clearUploadsRefused()
+            return null
+        }
+        settings.uploadsRefusedReason = refusal
+        return finish(BackupOutcome.Failed("the server refuses uploads ($refusal) — stopped until it takes them again",
+            retry = false), prefix = prefix)
+    }
+
+    /** The storage refused an upload (e.g. it's full): stop uploads and backups and tell the user. */
+    private fun uploadsRefusedReached(e: ServerException, title: String, prefix: String): BackupOutcome {
+        val reason = e.detail ?: e.message ?: "refused"
+        settings.uploadsRefusedReason = reason
+        debugLog.log("BACKUP", "The server refused uploading $title: $reason — uploads and backups stop until it takes uploads again")
+        websiteBackup.uploadsRefused(reason)
+        return finish(BackupOutcome.Failed("the server refuses uploads ($reason) — stopped until it takes them again",
             retry = false), prefix = prefix)
     }
 
@@ -482,7 +488,7 @@ class BackupEngine @Inject constructor(
                 "backed up ${book.title}" + if (pending.size > 1) ", ${pending.size - 1} remaining" else "", prefix = "Libro.fm")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            if (e is ServerException && e.dailyLimit) return dailyLimitReached(e, book.title, "Libro.fm")
+            if (e is ServerException && e.uploadsRefused) return uploadsRefusedReached(e, book.title, "Libro.fm")
             if (e is ServerException && e.settingsProblem) {
                 return finish(BackupOutcome.Failed(e.message ?: "Server error", retry = false), prefix = "Libro.fm")
             }

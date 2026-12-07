@@ -38,8 +38,10 @@ class ServerException(
     cause: Throwable? = null,
     /** Wrong or missing settings (bucket, key, password…): retrying won't help until they change. */
     val settingsProblem: Boolean = false,
-    /** The storage stopped taking uploads for today (e.g. a Backblaze daily cap): try again tomorrow. */
-    val dailyLimit: Boolean = false
+    /** The storage refuses uploads (e.g. full: a Backblaze storage cap); uploads stop until it takes them again. */
+    val uploadsRefused: Boolean = false,
+    /** The server's error as it sent it, when it sent one. */
+    val detail: String? = null
 ) : IOException(message, cause)
 
 val AUDIO_EXTENSIONS = setOf("m4b", "m4a", "mp3", "aac", "flac", "ogg", "opus", "wav", "aax")

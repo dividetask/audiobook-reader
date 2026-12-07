@@ -68,6 +68,15 @@ class WebsiteBackupNotifier @Inject constructor(
 
     fun clearPrompt() = notificationManager.cancel(PROMPT_ID)
 
+    /** The server refuses uploads (e.g. full): backups stopped. */
+    fun uploadsRefused(reason: String) {
+        post(SERVER_ID, "Server backup stopped",
+            "The server refuses uploads: $reason. Backups continue by themselves once it takes uploads again (e.g. after adding space).",
+            openOnTap = false)
+    }
+
+    fun clearUploadsRefused() = notificationManager.cancel(SERVER_ID)
+
     /** A website download the user started stopped and needs a new sign-in: tapping reopens it. */
     fun promptSignIn(asin: String, title: String) {
         debugLog.log("WEBBACKUP", "Asking to sign in again to continue \"$title\"")
@@ -117,6 +126,7 @@ class WebsiteBackupNotifier @Inject constructor(
         /** Intent extra: open the website download of this ASIN. */
         const val EXTRA_ASIN = "open_website_download"
         private const val SIGN_IN_ID = 4203
+        private const val SERVER_ID = 4204
         private const val CHANNEL = "website_backup"
         private const val PROMPT_ID = 4201
         private const val BLOCKED_ID = 4202

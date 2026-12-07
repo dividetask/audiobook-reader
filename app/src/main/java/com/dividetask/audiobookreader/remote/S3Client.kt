@@ -190,8 +190,17 @@ class S3Connection internal constructor(
                             request("PUT", key, sortedMapOf("partNumber" to "$n", "uploadId" to id), buffer)
                         } catch (again: java.io.IOException) {
                             if (again is ServerException) throw again
-                            throw ServerException("Storage stopped accepting uploads (daily limit?) — ${again.message}",
-                                again, dailyLimit = true)
+                            // The cut-off hides the server's answer: a tiny upload gets it in full
+                            val refusal = try { checkUpload() } catch (e: java.io.IOException) { null }
+                            if (refusal != null) throw ServerException(refusal, again, uploadsRefused = true)
+                            // The storage takes uploads, so this upload itself is stuck: with no part
+                            // stored yet nothing is lost by starting it again next time
+                            if (done.isEmpty()) {
+                                log("Server takes uploads but $key keeps breaking — starting its upload again next time")
+                                try { request("DELETE", key, sortedMapOf("uploadId" to id)) } catch (_: java.io.IOException) {}
+                                settings.setS3UploadId(key, null)
+                            }
+                            throw again
                         }
                     }
                     done[n] = response.header("ETag") ?: throw ServerException("Storage gave no ETag for part $n")
@@ -255,6 +264,20 @@ class S3Connection internal constructor(
             idMarker = if (truncated) tag(xml, "NextUploadIdMarker") else null
         } while (keyMarker != null)
         return out
+    }
+
+    override fun checkUpload(): String? {
+        val key = keyFor(".upload-check")
+        return try {
+            request("PUT", key, sortedMapOf(), "ok".toByteArray())
+            try { request("DELETE", key, sortedMapOf()) } catch (_: java.io.IOException) {}
+            log("Upload check: the server takes uploads")
+            null
+        } catch (e: ServerException) {
+            val reason = e.detail ?: e.message ?: "refused"
+            log("Upload check: the server refuses uploads — $reason")
+            reason
+        }
     }
 
     override fun abortUpload(upload: UnfinishedUpload) {
@@ -380,7 +403,7 @@ class S3Connection internal constructor(
                         (error?.takeIf { it.isNotBlank() }?.let { " ${it.replace(Regex("\\s+"), " ").take(400)}" } ?: ""))
                     if (code > 0 && code !in 200..299 && error != null) {
                         throw ServerException(errorMessage(code, error), settingsProblem = tag(error, "Code") in SETTINGS_ERRORS,
-                            dailyLimit = isCap(error))
+                            uploadsRefused = isCap(error), detail = detail(code, error))
                     }
                     throw e
                 }
@@ -398,7 +421,7 @@ class S3Connection internal constructor(
                     tag(error, "Message")?.let { log("Server message: $it") }
                 }
                 throw ServerException(errorMessage(code, error), settingsProblem = tag(error, "Code") in SETTINGS_ERRORS,
-                    dailyLimit = isCap(error))
+                    uploadsRefused = isCap(error), detail = detail(code, error))
             }
             if (sink != null) {
                 conn.inputStream.use { sink(it, code) }
@@ -425,6 +448,10 @@ class S3Connection internal constructor(
     }
 
     companion object {
+        /** The server's own words: "HTTP 403 AccessDenied: storage cap exceeded". */
+        private fun detail(status: Int, xml: String): String =
+            "HTTP $status" + listOfNotNull(tag(xml, "Code"), tag(xml, "Message")).joinToString(": ").let { if (it.isEmpty()) "" else " $it" }
+
         /** Backblaze's cap errors ("transaction cap exceeded", "storage cap exceeded"…). */
         private fun isCap(xml: String): Boolean {
             val text = (tag(xml, "Code").orEmpty() + " " + tag(xml, "Message").orEmpty()).lowercase()
