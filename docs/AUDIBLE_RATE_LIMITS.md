@@ -66,7 +66,7 @@ else (`HttpURLConnection`, WebViews, another HTTP client) must call
 `AudibleRequestLog.request()` itself. Notable decisions (throttle detected,
 retry scheduled) should be `event()` lines.
 **Rule:** Every connection attempt to audible should be saved to a file in this
-git repository for analysis. Whenever a log is shared it should be scanned for
+git repository for analysis ([audible-request-log.tsv](audible-request-log.tsv), merged without duplicate lines). Whenever a log is shared it should be scanned for
 connection information to update this file while taking care not to copy the 
 same connection attempt more then once.
 
@@ -96,3 +96,8 @@ between. Record conclusions below with the date and app version.
 | 2026-11-11 | v0.212–v0.203(br) | In that 8-day gap the only API traffic was three series syncs (~160 catalog requests each, 11-04, 11-07, 11-10) and two `/1.0/library` fetches, all `200`. No `api.amazon.com` token or register calls appear in the whole log | Catalog/library traffic isn't refused and probably isn't what keeps the block going. Untested: whether a new device registration resets it |
 | 2026-11-11 | v0.203(br) | The server backup's Audible pass downloads only through the API license request | While the account is blocked, the backup can't fetch any Audible book that isn't already on the phone; it needs the website-download path to make progress |
 | 2026-11-18 | v0.206(br) | Debug log: "Back up now" (a forced request) at 11-18 11:22:40 for `B0H4LKXP2C` refused `CustomerThrottled`, 7 days after the previous refusal (11-11 11:10) with no license requests in between. The new backoff set the next automatic try to 11-19 11:22 (1 day) | Still blocked ≥ 23 days after 10-26 (≥ 29 days counting 10-20). Week-long quiet gaps don't lift it either |
+| 2026-12-07 | v0.206(br)–v0.314 | Request log 10-26 → 12-04 (2519 lines, now kept in `audible-request-log.tsv`). Ten more refusals since 11-18: 11-18 17:45, 11-20 20:49, 11-22 15:17, 11-25 14:06, 11-25 18:40, 11-28 16:42, 12-01 17:25, 12-04 20:58 (plus 11-16 ×2, 11-18 ×2). Every one was a download the user tapped (one request each, days apart, all first tries for their titles); the automatic backoff reached 32 days and sent nothing on its own | Still blocked ≥ 45 days after 10-20. Single, well-spaced, user-initiated requests never succeed: consistent with a lasting flag, not a rate or count window |
+| 2026-12-07 | v0.211–v0.314 | 11-20 20:49 refusal listed the reasons differently: `Ownership:RequesterEligibility` and `AYCL:CustomerThrottled` (every other refusal has `Ownership:CustomerThrottled`) | Only once; noted in case Audible's reason layout matters later |
+| 2026-12-07 | v0.307–v0.314 | Website downloads right after each refusal: 10 titles 11-18 → 12-04, every `/library/download` → `302` → `cds.audible.com/download` `200`. One `403` (11-25 15:57) was a resume ~1 h 50 min after the link was issued | Website downloads remain unaffected by the API block. The signed file link expires within ~2 h (v0.310 fetches a fresh one to resume) |
+| 2026-12-07 | v0.314 | Each tapped download still sends one license request first, which is always refused before the website fallback runs | While blocked, tapping download adds a refused request every time; going straight to the website while the backoff is active would stop adding to whatever Audible counts |
+
