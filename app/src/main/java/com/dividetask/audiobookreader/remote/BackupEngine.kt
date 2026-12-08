@@ -44,6 +44,11 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** How much of a store's library is on the server: [total] books, [onServer] there, [skipped] given up on. */
+data class BackupCount(val total: Int, val onServer: Int, val skipped: Int) {
+    val toGo: Int get() = (total - onServer - skipped).coerceAtLeast(0)
+}
+
 enum class BackupPhase { IDLE, CHECKING, DOWNLOADING, CONVERTING, UPLOADING, CANCELLING }
 
 data class BackupStatus(
@@ -524,6 +529,23 @@ class BackupEngine @Inject constructor(
             it.asin !in onPhone && remoteBase(it).lowercase() !in onServer &&
                 (failures[it.asin] ?: 0) < MAX_FAILURES
         }
+    }
+
+    /**
+     * Audible and Libro.fm books on the server (matched by the path the backup gives them),
+     * worked out from the server listing [files]; no Audible requests.
+     */
+    suspend fun counts(files: List<RemoteFile>): Pair<BackupCount, BackupCount> = withContext(Dispatchers.IO) {
+        val onServer = files.map { it.relPath.substringBeforeLast('.').lowercase() }.toSet()
+        val failures = settings.failures
+        val audible = audibleBookDao.getAllOnce()
+        val libro = libroBookDao.getAllOnce()
+        val audibleOn = audible.count { remoteBase(it).lowercase() in onServer }
+        val libroOn = libro.count { libroBase(it).lowercase() in onServer }
+        BackupCount(audible.size, audibleOn,
+            audible.count { remoteBase(it).lowercase() !in onServer && (failures[it.asin] ?: 0) >= MAX_FAILURES }) to
+            BackupCount(libro.size, libroOn,
+                libro.count { libroBase(it).lowercase() !in onServer && (failures[LIBRO_PREFIX + it.isbn] ?: 0) >= MAX_FAILURES })
     }
 
     /** [asin] can't be downloaded (not owned): never try it again for backup. */

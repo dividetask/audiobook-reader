@@ -56,6 +56,7 @@ import com.dividetask.audiobookreader.remote.BackupEngine
 import com.dividetask.audiobookreader.remote.BackupScheduler
 import com.dividetask.audiobookreader.ui.common.SeriesMember
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import com.dividetask.audiobookreader.remote.BackupPhase
 import com.dividetask.audiobookreader.remote.BackupStatus
@@ -81,6 +82,21 @@ class ServerLibraryViewModel @Inject constructor(
         scheduler.requestedBooks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     fun backUp(asin: String) = scheduler.backupBook(asin)
+
+    /** "Audible: 21 of 216 on server · 193 to go · 2 can't be downloaded", and Libro.fm's if any. */
+    val countsText: StateFlow<String?> = manager.files
+        .map { files ->
+            if (files.isEmpty() && !manager.isConfigured) return@map null
+            val (audible, libro) = backupEngine.counts(files)
+            fun line(name: String, c: com.dividetask.audiobookreader.remote.BackupCount) =
+                "$name: ${c.onServer} of ${c.total} on server · ${c.toGo} to go" +
+                    if (c.skipped > 0) " · ${c.skipped} can't be downloaded" else ""
+            listOfNotNull(
+                audible.takeIf { it.total > 0 }?.let { line("Audible", it) },
+                libro.takeIf { it.total > 0 }?.let { line("Libro.fm", it) }
+            ).joinToString("\n").ifEmpty { null }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val backupStatus: StateFlow<BackupStatus> = backupEngine.status
     val uploadQueue: StateFlow<List<Pair<String, String>>> = backupEngine.queue
@@ -132,6 +148,7 @@ fun ServerLibraryTab(
     val queue by viewModel.uploadQueue.collectAsState()
     val unfinished by manager.unfinished.collectAsState()
     val requested by viewModel.requestedBooks.collectAsState()
+    val countsText by viewModel.countsText.collectAsState()
     val uploads = remember(backup, queue, unfinished, searchQuery) {
         uploadRows(backup, queue, unfinished).filter { matchesSearch(searchQuery, it.title, it.folder, null) }
     }
@@ -164,6 +181,10 @@ fun ServerLibraryTab(
             IconButton(onClick = { manager.refresh() }, enabled = !isLoading) {
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh")
             }
+        }
+        countsText?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp))
         }
         viewModel.pausedNote?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
