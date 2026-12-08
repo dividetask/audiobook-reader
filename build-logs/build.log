@@ -38,25 +38,24 @@ All code optimizations and obfuscation are disabled for debuggable builds.
 > Task :app:processDebugManifestForPackage
 > Task :app:processDebugResources
 > Task :app:convertLinkedResourcesToProtoDebug
-> Task :app:kspDebugKotlin
 
-> Task :app:compileDebugKotlin
-w: file:///home/brett/Projects/audiobook-reader/app/src/main/java/com/dividetask/audiobookreader/ui/common/SeriesList.kt:204:40 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
-w: file:///home/brett/Projects/audiobook-reader/app/src/main/java/com/dividetask/audiobookreader/ui/main/MainScreen.kt:170:29 Condition is always 'false'.
+> Task :app:kspDebugKotlin FAILED
+e: file:///home/brett/Projects/audiobook-reader/app/src/main/java/com/dividetask/audiobookreader/ui/settings/ServerSettingsSection.kt:93:17 Expecting member declaration
 
-> Task :app:compileDebugJavaWithJavac
-> Task :app:hiltAggregateDepsDebug UP-TO-DATE
-> Task :app:hiltJavaCompileDebug
-> Task :app:processDebugJavaRes UP-TO-DATE
-> Task :app:mergeDebugJavaResource UP-TO-DATE
-> Task :app:transformDebugClassesWithAsm
-> Task :app:mergeDebugGeneratedProguardFiles UP-TO-DATE
-> Task :app:minifyDebugWithR8
-> Task :app:shrinkDebugRes
-> Task :app:convertShrunkResourcesToBinaryDebug
-> Task :app:packageDebug
-> Task :app:createDebugApkListingFileRedirect
-> Task :app:assembleDebug
+FAILURE: Build failed with an exception.
 
-BUILD SUCCESSFUL in 51s
-41 actionable tasks: 17 executed, 24 up-to-date
+* What went wrong:
+Execution failed for task ':app:kspDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 12s
+28 actionable tasks: 8 executed, 20 up-to-date
+BUILD FAILED (exit 1) — no new APK. See the Gradle output above;
+re-run with --stacktrace or --info (append to TASK) for more detail.
