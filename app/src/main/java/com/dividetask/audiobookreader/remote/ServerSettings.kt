@@ -136,6 +136,37 @@ class ServerSettings @Inject constructor(
     private fun s3Uploads(): Map<String, String> = str("s3_uploads", "").split("\n")
         .filter { it.contains('\t') }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
 
+    /** Audible books the scheduled backup downloads per day; 0 = no limit. */
+    var audiblePerDay: Int
+        get() = try { prefs.getInt("audible_per_day", 5) } catch (_: Exception) { 5 }
+        set(value) { try { prefs.edit().putInt("audible_per_day", value).apply() } catch (_: Exception) {} }
+
+    /** Libro.fm books the scheduled backup downloads per day; 0 = no limit. */
+    var libroPerDay: Int
+        get() = try { prefs.getInt("libro_per_day", 0) } catch (_: Exception) { 0 }
+        set(value) { try { prefs.edit().putInt("libro_per_day", value).apply() } catch (_: Exception) {} }
+
+    private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+    /** Books of [kind] ("audible", "libro") backed up today. */
+    fun doneToday(kind: String): Int {
+        val saved = str("done_$kind", "")
+        return if (saved.substringBefore('|') == today()) saved.substringAfter('|').toIntOrNull() ?: 0 else 0
+    }
+
+    fun countDone(kind: String) = putStr("done_$kind", "${today()}|${doneToday(kind) + 1}")
+
+    /** How many more books of [kind] today's limit allows ([Int.MAX_VALUE] with no limit). */
+    fun remainingToday(kind: String): Int {
+        val perDay = if (kind == "libro") libroPerDay else audiblePerDay
+        return if (perDay <= 0) Int.MAX_VALUE else (perDay - doneToday(kind)).coerceAtLeast(0)
+    }
+
+    /** Audible books Audible only offers in parts: the scheduled backup leaves them to the website screen. */
+    var websitePartsAsins: Set<String>
+        get() = str("website_parts_asins", "").split("\n").filter { it.isNotBlank() }.toSet()
+        set(value) = putStr("website_parts_asins", value.joinToString("\n"))
+
     /** When Audible's download limit stops the backup, ask the user to back up through the Audible website. */
     var websiteBackup: Boolean
         get() = try { prefs.getBoolean("website_backup", false) } catch (_: Exception) { false }

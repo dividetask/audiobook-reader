@@ -91,6 +91,13 @@ class WebsiteBackupNotifier @Inject constructor(
             "Tap to sign in to the Audible website again — \"$title\" continues where it stopped.")
     }
 
+    /** A book Audible only offers in parts: the scheduled backup can't do it alone. */
+    fun promptParts(title: String) {
+        debugLog.log("WEBBACKUP", "\"$title\" only downloads in parts — asking to open the website backup")
+        post(PARTS_ID, "\"$title\" needs the website backup",
+            "Audible only offers this book in parts. Tap to open the website backup, which downloads it.")
+    }
+
     private fun post(id: Int, title: String, text: String, openOnTap: Boolean = true, openAsin: String? = null) {
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
@@ -127,6 +134,7 @@ class WebsiteBackupNotifier @Inject constructor(
         const val EXTRA_ASIN = "open_website_download"
         private const val SIGN_IN_ID = 4203
         private const val SERVER_ID = 4204
+        private const val PARTS_ID = 4205
         private const val CHANNEL = "website_backup"
         private const val PROMPT_ID = 4201
         private const val BLOCKED_ID = 4202

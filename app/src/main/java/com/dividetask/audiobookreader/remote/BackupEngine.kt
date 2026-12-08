@@ -132,6 +132,22 @@ class BackupEngine @Inject constructor(
     suspend fun runAudible(maxBooks: Int, force: Boolean = false, asin: String? = null): BackupOutcome =
         locked { runAudibleLocked(maxBooks, force, asin) }
 
+    /** Downloads, joins and uploads up to [maxBooks] Libro.fm books not on the phone or server. */
+    suspend fun runLibro(maxBooks: Int): BackupOutcome = locked {
+        debugLog.section("Server Backup (Libro.fm)")
+        if (!settings.isConfigured) return@locked finish(BackupOutcome.Failed("Server not set up", retry = false))
+        var done = 0
+        while (done < maxBooks) {
+            currentCoroutineContext().ensureActive()
+            val outcome = libroPass(null) ?: break
+            if (outcome is BackupOutcome.Failed) return@locked outcome
+            done++
+            settings.countDone("libro")
+        }
+        if (done == 0) finish(BackupOutcome.AllDone, "nothing left to download", prefix = "Libro.fm")
+        else finish(BackupOutcome.AllDone, "backed up $done this run", prefix = "Libro.fm")
+    }
+
     /** Cancels the unfinished uploads the user chose to remove. */
     suspend fun cancelAbandoned() {
         val list = _abandoned.value
@@ -319,11 +335,10 @@ class BackupEngine @Inject constructor(
         if (!tokenStore.isAuthenticated) return finish(BackupOutcome.Failed("Not signed in to Audible", retry = false))
         // No new book while uploads wait for tomorrow: the one waiting is finished first
         pausedOutcome("Audible")?.let { return it }
-        if (!force && apiClient.isThrottled) {
-            websiteBackup.promptThrottled(null)
-            // Libro.fm has no such limit: back up one of its books instead
-            if (onlyAsin == null) libroPass(null)?.let { return it }
-            return finish(BackupOutcome.Failed(apiClient.throttleMessage(), retry = false), prefix = "Audible")
+        // While Audible refuses downloads, books come from the website instead (see backUpBook)
+        if (apiClient.isThrottled && websiteBackup.isBlocked) {
+            return finish(BackupOutcome.Failed("Audible refuses downloads and the website is paused until " +
+                websiteBackup.blockedUntilText(), retry = false), prefix = "Audible")
         }
 
         setStatus(BackupStatus(BackupPhase.CHECKING, "Checking for new books"))
@@ -355,17 +370,15 @@ class BackupEngine @Inject constructor(
         val pending = library.filter {
             it.asin !in onPhone && remoteBase(it).lowercase() !in onServer &&
                 // A book the user asked for is tried even after earlier failures
-                if (onlyAsin != null) it.asin == onlyAsin else (failures[it.asin] ?: 0) < MAX_FAILURES
+                if (onlyAsin != null) it.asin == onlyAsin
+                // Books only offered in parts are left to the website screen
+                else (failures[it.asin] ?: 0) < MAX_FAILURES && it.asin !in settings.websitePartsAsins
         }.sortedByDescending { book ->
             // A book already downloaded or converted by an earlier run is finished first
             workDir.listFiles()?.any { it.nameWithoutExtension == book.asin } == true
         }
         debugLog.log("BACKUP", "${library.size} Audible books, ${onPhone.size} on phone, ${pending.size} to download and back up")
-        if (pending.isEmpty()) {
-            // Audible is done: Libro.fm books next
-            if (onlyAsin == null) libroPass(null)?.let { return it }
-            return finish(BackupOutcome.AllDone, "nothing left to download", prefix = "Audible")
-        }
+        if (pending.isEmpty()) return finish(BackupOutcome.AllDone, "nothing left to download", prefix = "Audible")
 
         var done = 0
         var failed = 0
@@ -376,10 +389,16 @@ class BackupEngine @Inject constructor(
             try {
                 backUpBook(book, remaining, force)
                 done++
+                settings.countDone("audible")
                 settings.failures = settings.failures - book.asin
                 debugLog.log("BACKUP", "Backed up: ${book.title}")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                // Not owned, or only in parts: leave it and go on with the next book
+                if (e is SkipBookException) {
+                    debugLog.log("BACKUP", "Skipped ${book.title}: ${e.message}")
+                    continue
+                }
                 if (e is ServerException && e.uploadsRefused) return uploadsRefusedReached(e, book.title, "Audible")
                 if (e is AudibleThrottledException) {
                     websiteBackup.promptThrottled(book.title)
@@ -594,11 +613,14 @@ class BackupEngine @Inject constructor(
             it.nameWithoutExtension == book.asin && it.extension != "aax" && it.length() > 1000
         }
 
+        // While Audible refuses downloads, don't ask it again (each refused request may count): use the website
+        if (converted == null && apiClient.isThrottled && !force) return backUpFromWebsite(book, remaining)
+
         val output = converted ?: run {
             val result = apiClient.getDownloadUrl(book.asin, force)
             val info = result.data ?: run {
-                // A throttle applies to every book, so stop the run rather than burn through the list
-                if (apiClient.isThrottled) throw AudibleThrottledException(apiClient.throttleMessage())
+                // Refused: this book and the rest come from the website instead
+                if (apiClient.isThrottled) return backUpFromWebsite(book, remaining)
                 throw IOException(result.error ?: "Could not get download URL")
             }
             downloadAax(info.url, aax, title, remaining)
@@ -618,6 +640,57 @@ class BackupEngine @Inject constructor(
         upload(output, remoteBase(book), title, remaining)
         output.delete()
         aax.delete()
+    }
+
+    /**
+     * Downloads [book] through the Audible website with the saved sign-in (no screen), uploads it
+     * and removes the phone copy. Throws [SkipBookException] for a book that can't be done this way.
+     */
+    private suspend fun backUpFromWebsite(book: AudibleBookEntity, remaining: Int) {
+        if (websiteBackup.isBlocked) {
+            throw AudibleThrottledException("the Audible website refused a download — paused until ${websiteBackup.blockedUntilText()}")
+        }
+        debugLog.log("BACKUP", "Downloading ${book.title} through the Audible website")
+        setStatus(BackupStatus(BackupPhase.DOWNLOADING, book.title, remaining = remaining))
+        val imp = importer.get()
+        val domain = com.dividetask.audiobookreader.audible.auth.AudibleEndpoints.getLocale(tokenStore.locale).domain
+        val result = kotlinx.coroutines.coroutineScope {
+            // Mirror the download's progress in the backup status
+            val mirror = launch {
+                imp.status.collect { s ->
+                    if (s != null && !s.finished) {
+                        val phase = if (s.step.startsWith("Convert")) BackupPhase.CONVERTING else BackupPhase.DOWNLOADING
+                        setStatus(BackupStatus(phase, book.title, ((s.progress ?: 0f) * 1000).toLong(),
+                            if (s.progress != null) 1000 else 0, remaining))
+                    }
+                }
+            }
+            try { imp.importFromWebsiteNow(domain, book.asin, book.title) } finally { mirror.cancel() }
+        }
+        when {
+            result.notOwned -> {
+                skipForever(book.asin)
+                throw SkipBookException("Audible has no library record of it (e.g. an Audible Plus title)")
+            }
+            result.needsParts -> {
+                settings.websitePartsAsins = settings.websitePartsAsins + book.asin
+                websiteBackup.promptParts(book.title)
+                throw SkipBookException("only offered in parts — left to the website backup screen")
+            }
+            result.needsSignIn -> {
+                websiteBackup.promptBackupSignIn(book.title)
+                throw AudibleThrottledException("signed out of the Audible website — sign in again to continue")
+            }
+            result.refused -> {
+                websiteBackup.block("\"${book.title}\": ${result.error}")
+                throw AudibleThrottledException("the Audible website refused \"${book.title}\"")
+            }
+            !result.ok -> throw IOException(result.error ?: "Website download failed")
+        }
+        val file = imp.audibleFile(book.asin) ?: throw IOException("Downloaded, but the file isn't in the library")
+        upload(file, remoteBase(book), book.title, remaining)
+        bookRepository.getBookByFileUri(Uri.fromFile(file).toString())?.let { bookRepository.deleteBook(it.id) }
+        if (file.delete()) debugLog.log("BACKUP", "Removed phone copy after upload: ${file.name}")
     }
 
     private suspend fun upload(file: File, remoteBase: String, title: String, remaining: Int) {
@@ -729,3 +802,6 @@ class BackupEngine @Inject constructor(
 
 /** Audible is refusing license requests for now; retrying other books won't help. */
 class AudibleThrottledException(message: String) : IOException(message)
+
+/** This book can't be backed up this way (not owned, or only in parts): go on with the next one. */
+class SkipBookException(message: String) : IOException(message)

@@ -66,7 +66,8 @@ class BackupScheduler @Inject constructor(
     fun applySchedule() {
         workManager.cancelUniqueWork(LEGACY_FULL)
         if (isEnabled) {
-            val audible = PeriodicWorkRequestBuilder<BackupCheckWorker>(settings.frequency.days, TimeUnit.DAYS).build()
+            // Every few hours: each run backs up what today's per-day limits still allow
+            val audible = PeriodicWorkRequestBuilder<BackupCheckWorker>(CHECK_INTERVAL_HOURS, TimeUnit.HOURS).build()
             workManager.enqueueUniquePeriodicWork(AUDIBLE_PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, audible)
             val local = PeriodicWorkRequestBuilder<BackupWorker>(LOCAL_INTERVAL_HOURS, TimeUnit.HOURS)
                 .setConstraints(wifi().build())
@@ -165,6 +166,7 @@ class BackupScheduler @Inject constructor(
 
     companion object {
         private const val BOOK_TAG = "server_backup_book"
+        private const val CHECK_INTERVAL_HOURS = 4L
         private const val AUDIBLE_PERIODIC = "server_backup_periodic"
         private const val AUDIBLE = "server_backup_audible"
         private const val LOCAL_PERIODIC = "server_backup_local_periodic"

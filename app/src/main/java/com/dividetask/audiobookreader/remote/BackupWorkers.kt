@@ -18,7 +18,8 @@ import dagger.assisted.AssistedInject
 class BackupWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
-    private val engine: BackupEngine
+    private val engine: BackupEngine,
+    private val settings: ServerSettings
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -30,9 +31,21 @@ class BackupWorker @AssistedInject constructor(
             // The work still runs; if stopped, it resumes from partial files next time.
             Log.w("BackupWorker", "Could not run in foreground: ${e.message}")
         }
-        val outcome = if (local) engine.runLocal()
-            else engine.runAudible(maxBooks = 1, force = inputData.getBoolean(KEY_FORCE, false),
-                asin = inputData.getString(KEY_ASIN))
+        val force = inputData.getBoolean(KEY_FORCE, false)
+        val asin = inputData.getString(KEY_ASIN)
+        val outcome = when {
+            local -> engine.runLocal()
+            // "Back up now" or a book tapped in the Server tab: just that
+            force || asin != null -> engine.runAudible(maxBooks = 1, force = force, asin = asin)
+            // The schedule: up to today's limits, Audible then Libro.fm
+            else -> {
+                val audibleLeft = settings.remainingToday("audible")
+                val audible = if (audibleLeft > 0) engine.runAudible(maxBooks = audibleLeft) else BackupOutcome.AllDone
+                val libroLeft = settings.remainingToday("libro")
+                val libro = if (libroLeft > 0) engine.runLibro(maxBooks = libroLeft) else BackupOutcome.AllDone
+                if (audible is BackupOutcome.Failed) audible else libro
+            }
+        }
         return when (outcome) {
             BackupOutcome.AllDone, BackupOutcome.MoreRemaining -> Result.success()
             is BackupOutcome.Failed -> if (outcome.retry && local) Result.retry() else Result.failure()

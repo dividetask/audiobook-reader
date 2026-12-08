@@ -33,7 +33,9 @@ data class WebsiteImportResult(
     /** The website session ended (e.g. the link expired and no new one came): signing in again continues it. */
     val needsSignIn: Boolean = false,
     /** Audible says the account doesn't own it ("No Library Record Found", e.g. an Audible Plus title after Plus ended). */
-    val notOwned: Boolean = false
+    val notOwned: Boolean = false,
+    /** Audible only offers it in parts ("download individual parts"): it needs the website screen. */
+    val needsParts: Boolean = false
 )
 
 data class AaxImportStatus(
@@ -422,7 +424,28 @@ class AaxImporter @Inject constructor(
      * the book's download links in order: one, or one per part for books Audible splits.
      */
     fun importFromWebsite(urls: List<String>, userAgent: String?, asin: String, title: String, forBackup: Boolean = false) {
-        scope.launch {
+        scope.launch { websiteImport(urls, userAgent, asin, title, forBackup) }
+    }
+
+    /**
+     * The scheduled backup's website download of [asin] (no screen): its direct download link
+     * with the saved website sign-in. Waits for it to be in the library (as `<asin>.m4b`).
+     */
+    suspend fun importFromWebsiteNow(domain: String, asin: String, title: String): WebsiteImportResult {
+        val link = { codec: String -> "https://www.audible.$domain/library/download?asin=$asin&codec=$codec" }
+        val first = websiteImport(listOf(link("AAX_44_128")), DESKTOP_USER_AGENT, asin, title, forBackup = true)
+        // Older titles only come as "AAX": try that before giving up
+        if (first.ok || first.notOwned || first.needsSignIn || first.needsParts || first.error?.startsWith("Can't reach") == true) return first
+        debugLog.log("IMPORT", "Trying the plain AAX link for \"$title\"")
+        return websiteImport(listOf(link("AAX")), DESKTOP_USER_AGENT, asin, title, forBackup = true)
+    }
+
+    /** The library file of an Audible book downloaded and converted here. */
+    fun audibleFile(asin: String): File? = audiobooksDir.listFiles()?.firstOrNull {
+        it.nameWithoutExtension == asin && it.extension.lowercase() != "aax" && it.length() > 1000
+    }
+
+    private suspend fun websiteImport(urls: List<String>, userAgent: String?, asin: String, title: String, forBackup: Boolean): WebsiteImportResult =
             mutex.withLock {
                 _websiteAsin.value = asin
                 var fetchError: String? = null
@@ -463,17 +486,19 @@ class AaxImporter @Inject constructor(
                         // The website backup screen asks for itself
                         if (!forBackup) websiteNotifier.promptSignIn(asin, title)
                     }
+                    // Very long books only download in parts, which takes the library page (the website screen)
+                    val needsParts = error != null && error.contains("individual parts", ignoreCase = true)
                     // No connection at all isn't the website refusing; nor is an ended session
-                    _websiteResults.tryEmit(WebsiteImportResult(asin, ok,
+                    val result = WebsiteImportResult(asin, ok,
                         error = if (ok) null else error ?: _status.value?.step,
-                        refused = error != null && !needsSignIn && !notOwned && !error.startsWith("Can't reach"),
-                        needsSignIn = needsSignIn, notOwned = notOwned))
+                        refused = error != null && !needsSignIn && !notOwned && !needsParts && !error.startsWith("Can't reach"),
+                        needsSignIn = needsSignIn, notOwned = notOwned, needsParts = needsParts)
+                    _websiteResults.tryEmit(result)
+                    result
                 } finally {
                     _websiteAsin.value = null
                 }
             }
-        }
-    }
 
     /**
      * Imports a book split into several audio files (e.g. one MP3 per chapter): copies them
@@ -1141,6 +1166,9 @@ class AaxImporter @Inject constructor(
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "m4b", "aac", "ogg", "opus", "flac", "wav", "wma")
         /** In the import folder: the ASIN whose website download is there to continue. */
         private const val WEBSITE_MARKER = "website.asin"
+        /** The website's Download links only appear in its desktop layout. */
+        const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png")
         // Never cut more than this from either end of a part, whatever Audible's data says
         const val MAX_CUT_MS = 3 * 60_000L

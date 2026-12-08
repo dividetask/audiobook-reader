@@ -34,7 +34,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import com.dividetask.audiobookreader.remote.BackupEngine
-import com.dividetask.audiobookreader.remote.BackupFrequency
 import com.dividetask.audiobookreader.remote.BackupPhase
 import com.dividetask.audiobookreader.remote.BackupScheduler
 import com.dividetask.audiobookreader.remote.ServerAddress
@@ -80,7 +79,17 @@ class ServerSettingsViewModel @Inject constructor(
         private set
     var backupEnabled by mutableStateOf(settings.backupEnabled)
         private set
-    var frequency by mutableStateOf(settings.frequency)
+    var audiblePerDay by mutableStateOf(settings.audiblePerDay)
+        private set
+    var libroPerDay by mutableStateOf(settings.libroPerDay)
+        private set
+
+    /** "2 of 5 today" / "3 today" (no limit). */
+    fun todayText(kind: String): String {
+        val done = settings.doneToday(kind)
+        val perDay = if (kind == "libro") settings.libroPerDay else settings.audiblePerDay
+        return if (perDay > 0) "$done of $perDay today" else "$done today"
+    }
         private set
     var hostKey by mutableStateOf(settings.hostKey)
         private set
@@ -193,9 +202,9 @@ class ServerSettingsViewModel @Inject constructor(
         get() = if (websiteNotifier.isBlocked) "Paused until ${websiteNotifier.blockedUntilText()}" +
             settings.websiteBlockedReason.takeIf { it.isNotEmpty() }?.let { " — $it" }.orEmpty() else null
 
-    fun updateFrequency(value: BackupFrequency) {
-        settings.frequency = value
-        frequency = value
+    fun updatePerDay(kind: String, value: Int) {
+        if (kind == "libro") { settings.libroPerDay = value; libroPerDay = value }
+        else { settings.audiblePerDay = value; audiblePerDay = value }
         scheduler.applySchedule()
     }
 
@@ -366,25 +375,30 @@ fun ServerSettingsSection(onWebsiteBackup: () -> Unit = {}, viewModel: ServerSet
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Back up books to server", style = MaterialTheme.typography.bodyMedium)
                     Text("Books on this phone are uploaded whenever there's a connection (WiFi, if set above). " +
-                        "Audible books that aren't on the phone are downloaded, converted and uploaded one at a " +
-                        "time while charging and idle, then the phone copy is deleted.",
+                        "Audible and Libro.fm books that aren't on the phone are downloaded, converted and uploaded " +
+                        "while charging, idle and on WiFi, up to the numbers per day below, then the phone copy is deleted. " +
+                        "While Audible refuses downloads, they come from the Audible website with your saved sign-in.",
                         style = MaterialTheme.typography.bodySmall, color = muted)
                 }
             }
             if (viewModel.backupEnabled) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Download one Audible book per", style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BackupFrequency.entries.forEach { f ->
-                        FilterChip(selected = viewModel.frequency == f, onClick = { viewModel.updateFrequency(f) },
-                            label = { Text(f.label) })
+                // Books downloaded and backed up per day, each store on its own; 0 = no limit
+                listOf("audible" to "Audible", "libro" to "Libro.fm").forEach { (kind, name) ->
+                    val current = if (kind == "libro") viewModel.libroPerDay else viewModel.audiblePerDay
+                    Text("$name books per day · ${viewModel.todayText(kind)}", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 3, 5, 10, 0).forEach { n ->
+                            FilterChip(selected = current == n, onClick = { viewModel.updatePerDay(kind, n) },
+                                label = { Text(if (n == 0) "No limit" else "$n") })
+                        }
                     }
                 }
                 if (localBackupState == WorkInfo.State.ENQUEUED) {
                     Text("Phone copies waiting for a connection", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 if (audibleBackupState == WorkInfo.State.ENQUEUED) {
-                    Text("Next Audible book waiting for charging and idle",
+                    Text("Next backups waiting for charging and idle",
                         style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
