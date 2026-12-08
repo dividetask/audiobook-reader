@@ -136,6 +136,13 @@ class WebsiteDownloadViewModel @Inject constructor(
         val result = aaxImporter.websiteResults.first { it.asin == bookAsin }
         if (!result.ok) {
             serverSettings.websiteBackupAsins = serverSettings.websiteBackupAsins - bookAsin
+            if (result.notOwned) {
+                // Not a refusal or a lost sign-in: this title can't be downloaded at all, so leave it out
+                log("Website backup: \"$bookTitle\" isn't owned (Audible has no library record, e.g. an Audible Plus title) — skipping it")
+                backupEngine.skipForever(bookAsin)
+                pickNext()
+                return
+            }
             if (result.needsSignIn) {
                 // Not a refusal: what was downloaded is kept, and signing in again continues it
                 notifier.promptBackupSignIn(bookTitle)

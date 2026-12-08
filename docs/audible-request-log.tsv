@@ -2518,3 +2518,16 @@ time	source	method	host	path	status	ms	bytes	note
 2026-12-04T20:59:05.648-0800	event	website-links						https://www.audible.com/library/download?asin=B097DCZRJT&codec=AAX_44_128
 2026-12-04T20:59:06.027-0800	website-download	GET	www.audible.com	/library/download	302	353		
 2026-12-04T20:59:08.135-0800	website-download	GET	cds.audible.com	/download	200	2101	973383505	
+2026-12-08T02:03:08.323-0800	event	app-start						v0.314 a (2c46)
+2026-12-08T07:39:12.823-0800	webview-website	GET	www.audible.com	/library/titles				page
+2026-12-08T07:39:17.156-0800	webview-website	GET	www.audible.com	/library/titles				page
+2026-12-08T07:39:22.988-0800	event	website-links						none found; direct link
+2026-12-08T07:39:23.284-0800	website-download	GET	www.audible.com	/library/download	302	245		
+2026-12-08T07:39:23.824-0800	website-download	GET	cds.audible.com	/download	403	536	155	
+2026-12-08T08:26:21.008-0800	webview-website	GET	www.audible.com	/library/titles				page
+2026-12-08T08:26:23.632-0800	webview-website	GET	www.audible.com	/library/titles				page
+2026-12-08T08:26:29.450-0800	event	website-links						none found; direct link
+2026-12-08T08:26:29.765-0800	website-download	GET	www.audible.com	/library/download	302	243		
+2026-12-08T08:26:30.257-0800	website-download	GET	cds.audible.com	/download	403	484	155	
+2026-12-08T08:26:43.439-0800	webview-website	GET	www.audible.com	/library/titles				page
+2026-12-08T08:27:20.350-0800	event	app-start						v0.314 a (2c46)

@@ -526,6 +526,11 @@ class BackupEngine @Inject constructor(
         }
     }
 
+    /** [asin] can't be downloaded (not owned): never try it again for backup. */
+    fun skipForever(asin: String) {
+        settings.failures = settings.failures + (asin to MAX_FAILURES)
+    }
+
     /** A website backup of [asin] failed for a reason other than a refusal: counts towards skipping it. */
     fun websiteFailed(asin: String) {
         settings.failures = settings.failures + (asin to (settings.failures[asin] ?: 0) + 1)

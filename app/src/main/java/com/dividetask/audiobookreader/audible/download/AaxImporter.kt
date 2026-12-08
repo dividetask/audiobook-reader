@@ -31,7 +31,9 @@ data class WebsiteImportResult(
     val error: String? = null,
     val refused: Boolean = false,
     /** The website session ended (e.g. the link expired and no new one came): signing in again continues it. */
-    val needsSignIn: Boolean = false
+    val needsSignIn: Boolean = false,
+    /** Audible says the account doesn't own it ("No Library Record Found", e.g. an Audible Plus title after Plus ended). */
+    val notOwned: Boolean = false
 )
 
 data class AaxImportStatus(
@@ -451,8 +453,11 @@ class AaxImporter @Inject constructor(
                     }
                     if (ok) marker.delete()
                     val error = fetchError
-                    val needsSignIn = error != null && (error.contains("sign in", ignoreCase = true) ||
-                        Regex("HTTP 40[13]").containsMatchIn(error))
+                    // Audible naming the reason ("Audible (HTTP 403): …") isn't a lost sign-in
+                    val notOwned = error != null && error.contains("No Library Record", ignoreCase = true)
+                    val needsSignIn = error != null && !notOwned && (error.contains("sign in", ignoreCase = true) ||
+                        (Regex("HTTP 40[13]").containsMatchIn(error) && !error.startsWith("Audible (HTTP")))
+                    if (notOwned) debugLog.log("IMPORT", "\"$title\" isn't downloadable: Audible has no library record of it for this account")
                     if (needsSignIn) {
                         debugLog.log("IMPORT", "Website download of \"$title\" stopped and needs a new sign-in: $error")
                         // The website backup screen asks for itself
@@ -461,8 +466,8 @@ class AaxImporter @Inject constructor(
                     // No connection at all isn't the website refusing; nor is an ended session
                     _websiteResults.tryEmit(WebsiteImportResult(asin, ok,
                         error = if (ok) null else error ?: _status.value?.step,
-                        refused = error != null && !needsSignIn && !error.startsWith("Can't reach"),
-                        needsSignIn = needsSignIn))
+                        refused = error != null && !needsSignIn && !notOwned && !error.startsWith("Can't reach"),
+                        needsSignIn = needsSignIn, notOwned = notOwned))
                 } finally {
                     _websiteAsin.value = null
                 }
