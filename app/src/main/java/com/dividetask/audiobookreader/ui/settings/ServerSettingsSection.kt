@@ -90,7 +90,6 @@ class ServerSettingsViewModel @Inject constructor(
         val perDay = if (kind == "libro") settings.libroPerDay else settings.audiblePerDay
         return if (perDay > 0) "$done of $perDay today" else "$done today"
     }
-        private set
     var hostKey by mutableStateOf(settings.hostKey)
         private set
     var failedCount by mutableStateOf(failedBooks())
